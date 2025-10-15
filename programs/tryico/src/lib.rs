@@ -3,7 +3,6 @@ use anchor_lang::system_program;
 use anchor_spl::token::{Token, TokenAccount, MintTo, mint_to};
 use anchor_spl::associated_token::AssociatedToken;
 
-// for invoking signed transfers from the treasury PDA
 use anchor_lang::solana_program::{program::invoke_signed, system_instruction};
 
 declare_id!("AQxr61FzvJSA8YCMdwsmgSSnTKD28qH3ozZoHriCiXGo");
@@ -27,12 +26,10 @@ pub mod tryico {
     pub fn buytoken(ctx: Context<Buytoken>, amount: u64) -> Result<()> {
         let sale = &ctx.accounts.sale;
 
-        // Calculate total cost in lamports (SOL)
         let total_cost = amount
             .checked_mul(sale.price)
             .ok_or(ErrorCode::MathOverflow)?;
 
-        // Transfer SOL from buyer to treasury
         let transfer_cpi_account = system_program::Transfer {
             from: ctx.accounts.signer.to_account_info(),
             to: ctx.accounts.treasury.to_account_info(),
@@ -43,7 +40,6 @@ pub mod tryico {
         );
         system_program::transfer(transfer_cpi_ctx, total_cost)?;
 
-        // Create token account if it doesn't exist (ATA)
         if ctx.accounts.buyer_token_account.owner == &system_program::ID {
             let cpi_accounts = anchor_spl::associated_token::Create {
                 payer: ctx.accounts.signer.to_account_info(),
@@ -60,7 +56,6 @@ pub mod tryico {
             anchor_spl::associated_token::create(cpi_ctx)?;
         }
 
-        // Mint tokens to buyer's token account (sale PDA must be mint authority)
         let tokenmint_key = ctx.accounts.tokenmint.key();
         let seeds = &[
             b"sale",
@@ -84,12 +79,10 @@ pub mod tryico {
         Ok(())
     }
 
-    /// Withdraw lamports from the treasury PDA to the sale owner (receiver).
-    /// Only the sale.owner (enforced in accounts) can call this.
+
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         let sale = &ctx.accounts.sale;
 
-        // Build the PDA signer seeds for the treasury (same as when it was created)
         let tokenmint_key = ctx.accounts.tokenmint.key();
         let seeds = &[
             b"treasury",
@@ -98,14 +91,12 @@ pub mod tryico {
         ];
         let signer_seeds = &[&seeds[..]];
 
-        // System instruction to transfer lamports from treasury -> receiver
         let ix = system_instruction::transfer(
             &ctx.accounts.treasury.key(),
             &ctx.accounts.receiver.key(),
             amount,
         );
 
-        // invoke_signed so the program can move lamports from the treasury PDA
         invoke_signed(
             &ix,
             &[
@@ -131,11 +122,9 @@ pub struct InitializeIco<'info> {
     )]
     pub sale: Account<'info, Sale>,
 
-    /// CHECK: The token mint account (must already exist)
     #[account(mut)]
     pub tokenmint: UncheckedAccount<'info>,
 
-    /// CHECK: Treasury PDA to receive SOL payments
     #[account(
         init,
         payer = signer,
@@ -161,11 +150,9 @@ pub struct Buytoken<'info> {
     )]
     pub sale: Account<'info, Sale>,
 
-    /// CHECK: Token mint account
     #[account(mut)]
     pub tokenmint: UncheckedAccount<'info>,
 
-    /// CHECK: Treasury PDA that receives SOL payments
     #[account(
         mut,
         seeds = [b"treasury", tokenmint.key().as_ref()],
@@ -173,7 +160,6 @@ pub struct Buytoken<'info> {
     )]
     pub treasury: UncheckedAccount<'info>,
 
-    /// CHECK: Buyer's associated token account (may not exist yet)
     #[account(mut)]
     pub buyer_token_account: UncheckedAccount<'info>,
 
@@ -187,7 +173,6 @@ pub struct Buytoken<'info> {
 
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
-    /// CHECK: Token mint account used for deriving PDAs
     #[account(mut)]
     pub tokenmint: UncheckedAccount<'info>,
 
@@ -197,7 +182,6 @@ pub struct Withdraw<'info> {
     )]
     pub sale: Account<'info, Sale>,
 
-    /// CHECK: Treasury PDA (holds lamports)
     #[account(
         mut,
         seeds = [b"treasury", tokenmint.key().as_ref()],
@@ -205,7 +189,6 @@ pub struct Withdraw<'info> {
     )]
     pub treasury: UncheckedAccount<'info>,
 
-    /// The receiver of withdrawn lamports; must be the sale.owner (enforced by address)
     #[account(mut, address = sale.owner)]
     pub receiver: Signer<'info>,
 
